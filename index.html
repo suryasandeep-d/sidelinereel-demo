@@ -1,5 +1,165 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Demo</title></head>
-<body><h1>Test page</h1></body>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SidelineReel: check clips before they send</title>
+<style>
+:root{--ink:#14231b;--mute:#53645a;--line:#d5ded8;--bg:#f3f6f4;--card:#fff;--green:#17633f;--amber:#8a5200;--amberbg:#fff3d9;--red:#a32a1c}
+*{box-sizing:border-box}
+body{margin:0;font:17px/1.5 "Segoe UI",system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+header{background:var(--ink);color:#fff;padding:14px 24px;display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center}
+header b{font-size:19px}
+header span{color:#c3d1c9;font-size:15px}
+header button{margin-left:auto;background:none;color:#fff;border-color:#7d9186}
+nav{display:flex;flex-wrap:wrap;gap:4px;padding:0 24px;background:#fff;border-bottom:1px solid var(--line)}
+nav button{border:0;border-bottom:4px solid transparent;border-radius:0;background:none;padding:14px 16px}
+nav button[aria-current=page]{border-color:var(--green);font-weight:650}
+main{max-width:980px;margin:0 auto;padding:28px 24px 40px}
+h1{font-size:28px;line-height:1.2;margin:0 0 6px;outline:none}
+h2{font-size:19px;margin:0 0 4px}
+p{margin:0 0 14px}
+.mute{color:var(--mute)}
+button,select{font:inherit;padding:10px 16px;border:1px solid #9fb0a6;border-radius:8px;background:#fff;color:var(--ink);cursor:pointer;max-width:100%}
+button:hover{border-color:var(--green)}
+:focus-visible{outline:3px solid #e19a1a;outline-offset:2px}
+.primary{background:var(--green);border-color:var(--green);color:#fff;font-weight:600}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px;margin:0 0 16px}
+.review{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:24px}
+svg{display:block;width:100%;border-radius:8px}
+.review .play{margin-top:10px;width:100%}
+.choices{display:grid;gap:8px}
+.choices button{text-align:left}
+.tag{display:inline-block;padding:2px 10px;border-radius:99px;font-size:14px;font-weight:600;background:#e1f0e7;color:var(--green)}
+.tag.wait{background:var(--amberbg);color:var(--amber)}
+.tag.bad{background:#fbe5e2;color:var(--red)}
+table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line)}
+th,td{text-align:left;padding:9px 14px;border-bottom:1px solid var(--line)}
+th{font-size:14px;color:var(--mute)}
+.scroll{overflow-x:auto;margin-bottom:18px}
+.row{display:grid;grid-template-columns:150px 1fr auto;gap:16px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
+.row.done{grid-template-columns:1fr auto}
+.note{background:var(--amberbg);border-radius:8px;padding:12px 16px;margin-bottom:18px}
+.cover{transition:transform 1.4s ease-in-out}
+.blur{filter:blur(12px);transition:filter 1.4s}
+.seen .cover.moves{transform:translateX(-215px)}
+.seen .cover.stays{transform:translateX(-9px)}
+.seen .blur{filter:none}
+footer{max-width:980px;margin:0 auto;padding:0 24px 30px;color:var(--mute);font-size:15px}
+@media(max-width:720px){.review{grid-template-columns:1fr}.row:not(.done){grid-template-columns:100px 1fr}.row:not(.done) button{grid-column:1/-1}}
+@media(prefers-reduced-motion:reduce){.cover,.blur{transition:none}}
+</style>
+</head>
+<body>
+<header><b>SidelineReel</b><span>Harborview U14, Saturday's game</span><button id="reset">Start over</button></header>
+<nav aria-label="Screens">
+  <button data-go="coach">1. Coach checks clips</button>
+  <button data-go="out">2. What goes out</button>
+  <button data-go="family">3. What families see</button>
+</nav>
+<main id="app"></main>
+<footer>Prototype. The team, players and clips are made up. The tagging result is scripted: no video is analysed here.</footer>
+<script>
+const ROSTER={1:"Hana Kim",4:"Maya Torres",7:"Leah Murphy",11:"Ava Okafor",12:"Priya Nair",14:"Ella Brandt",17:"Nora Haddad",21:"Zoe Lindqvist"};
+const PLAYERS=Object.keys(ROSTER).map(Number);
+const who=n=>`#${n} ${ROSTER[n]}`;
+// status: auto (clear match) | held (needs the coach) | confirmed | out | reported (a family said it is not their kid)
+const start=()=>({screen:"coach",sent:false,family:7,recap:[],msg:"",clips:[
+  {id:1,what:"Goal, 12th minute",status:"held",opts:[4,14],real:14,hide:"moves",why:"Another player covers part of the shirt. We read 4, but 14 is also on the roster."},
+  {id:2,what:"Save, 27th minute",status:"held",opts:[12,21],real:21,hide:"blur",why:"The shirt is blurred. 12 and 21 use the same digits, and both are on the roster."},
+  {id:3,what:"Assist, 41st minute",status:"held",opts:[1,11],real:11,hide:"moves",why:"Another player covers part of the shirt. We read 1, but 11 is also on the roster."},
+  {id:4,what:"Tackle, 58th minute",status:"held",opts:[7,17],real:17,hide:"stays",why:"Part of the shirt stays covered for the whole clip. It could be 7 or 17."},
+  {id:5,what:"Shot, 33rd minute",status:"auto",player:7,real:17}, // confident and wrong: only the family can catch it
+  ...[[1,"Save, 8th minute"],[4,"Pass, 15th minute"],[4,"Shot, 49th minute"],[7,"Goal, 20th minute"],[7,"Assist, 62nd minute"],[11,"Tackle, 30th minute"],[12,"Goal, 44th minute"],[12,"Pass, 51st minute"],[14,"Shot, 38th minute"],[17,"Goal, 66th minute"]]
+    .map(([n,what],i)=>({id:6+i,what,status:"auto",player:n,real:n}))
+]});
+let S=start();
+const app=document.getElementById("app");
+const clip=id=>S.clips.find(c=>c.id===+id);
+const queue=()=>S.clips.filter(c=>c.status==="held"||c.status==="reported");
+const usable=c=>c.status==="auto"||c.status==="confirmed";
+const reel=n=>S.clips.filter(c=>usable(c)&&c.player===n);
+const plural=(n,w)=>`${n} ${w}${n===1?"":"s"}`;
+
+function art(c){
+  const cover=c.hide==="moves"||c.hide==="stays"?`<g class="cover ${c.hide}"><path d="M88 225V95q0-22 24-28l24-8h30l22 8q14 6 14 28v130z" fill="#e8e3d3"/><circle cx="150" cy="34" r="24" fill="#5b4636"/></g>`:"";
+  return `<svg viewBox="0 0 400 225" role="img" aria-label="Drawing of a clip: a player seen from behind"><rect width="400" height="225" fill="#3f8a55"/><path d="M0 0h80v225H0zM160 0h80v225h-80zM320 0h80v225h-80z" fill="#478f5c"/><path d="M0 60h400" stroke="#fff" stroke-opacity=".6" stroke-width="3"/><circle cx="200" cy="34" r="25" fill="#3b2a20"/><path d="M122 225V118l-32 22-22-40 62-36q14-6 40-6h60q26 0 40 6l62 36-22 40-32-22v107z" fill="#1d3f8f"/><text x="200" y="155" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="92" fill="#fff"${c.hide==="blur"?' class="blur"':""}>${c.real}</text>${cover}</svg>`;
+}
+
+function coach(){
+  const q=queue(), c=q[0], clear=S.clips.filter(x=>x.status==="auto").length;
+  const done=S.clips.filter(x=>x.status==="confirmed"||x.status==="out");
+  let h=`<h1 tabindex="-1">${c?`${plural(q.length,"clip")} to check`:"Nothing left to check"}</h1>
+  <p class="mute">${clear} clips matched clearly and need nothing from you. A clip on this list stays out of every reel and the team recap until you decide.</p>`;
+  if(c){
+    const reported=c.status==="reported", opts=(c.opts||[]).filter(n=>n!==c.wrong);
+    h+=`<section class="card review"><div id="clip" class="${c.seen||reported?"seen":""}">${art(c)}${reported?"":`<button class="play" data-play="${c.id}">Play clip</button>`}</div>
+    <div><span class="tag ${reported?"bad":"wait"}">${reported?"Reported by a family":"Not sure who this is"}</span>
+    <h2 style="margin-top:10px">${c.what}</h2>
+    <p>${reported?`This was tagged as ${who(c.wrong)}. The family says it is a different player. The clip is already out of their reel.`:c.why}</p>
+    <div class="choices">${opts.map(n=>`<button data-pick="${n}">${who(n)}</button>`).join("")}
+    <select id="other" aria-label="Choose another player"><option value="">Someone else on the roster</option>${PLAYERS.filter(n=>!opts.includes(n)&&n!==c.wrong).map(n=>`<option value="${n}">${who(n)}</option>`).join("")}</select>
+    <button data-pick="out">I can't tell. Leave it out</button></div></div></section>`;
+  }
+  if(done.length) h+=`<section class="card"><h2>Your decisions</h2>${done.map(d=>`<div class="row done"><div>${d.what}: <b>${d.status==="out"?"left out":who(d.player)}</b></div><button data-undo="${d.id}" aria-label="Change ${d.what}">Change</button></div>`).join("")}</section>`;
+  return h+`<button class="${c?"":"primary"}" data-go="out">See what goes out</button>`;
+}
+
+function out(){
+  const held=S.clips.filter(c=>c.status==="held");
+  const rows=PLAYERS.map(n=>{
+    const k=reel(n).length, wait=held.filter(c=>c.opts.includes(n)).length;
+    const [cls,label]=k?["",S.sent?"Sent":"Will send"]:S.sent?["bad","Not sent, no confirmed clips"]:["wait",wait?"Waiting on the coach":"No clips, will not send"];
+    return `<tr><td>${who(n)}</td><td>${k}</td><td>${wait||"None"}</td><td><span class="tag ${cls}">${label}</span></td></tr>`;
+  }).join("");
+  const recap=S.sent?S.recap.filter(id=>usable(clip(id))).length:S.clips.filter(usable).length;
+  const many=held.length!==1;
+  return `<h1 tabindex="-1">${S.sent?"Reels and recap sent":"Sends Sunday at 6:00 PM"}</h1>
+  <p class="mute">${S.sent?"Unclear clips went out only if the coach confirmed them.":"This happens on its own. The coach does not have to press send."}</p>
+  ${held.length?`<div class="note" role="status">${S.sent?`The coach did not answer on ${plural(held.length,"clip")}, so ${many?"they were":"it was"} left out. The coach can still decide, and the clip then joins the right reel.`:`${plural(held.length,"clip")} still unchecked. At 6:00 PM, unchecked clips are left out and everything else sends.`}</div>`:""}
+  <div class="scroll"><table><thead><tr><th>Player</th><th>Clips in reel</th><th>Possible clips on hold</th><th>Status</th></tr></thead><tbody>${rows}
+  <tr><td><b>Team recap</b></td><td>${recap}</td><td>${held.length||"None"}</td><td><span class="tag">${S.sent?"Sent to every family":"Will send"}</span></td></tr></tbody></table></div>
+  ${S.sent?`<button class="primary" data-go="family">See what families get</button>`:`<button class="primary" id="send">Skip ahead to Sunday 6:00 PM</button>`}
+  ${held.length?` <button data-go="coach">Go back and check clips</button>`:""}`;
+}
+
+function family(){
+  if(!S.sent) return `<h1 tabindex="-1">Nothing sent yet</h1><p>Families see reels after the Sunday 6:00 PM send.</p><button class="primary" data-go="out">Go to what goes out</button>`;
+  const cs=reel(S.family);
+  return `<h1 tabindex="-1">${ROSTER[S.family]}'s reel</h1>
+  <p><label>Viewing as the family of <select id="fam">${PLAYERS.map(n=>`<option value="${n}"${n===S.family?" selected":""}>${who(n)}</option>`).join("")}</select></label></p>
+  ${S.msg?`<div class="note" role="status">${S.msg}</div>`:""}
+  <section class="card">${cs.length?`<h2>${plural(cs.length,"clip")} from Saturday</h2>${cs.map(c=>`<div class="row"><div class="seen">${art(c)}</div><div>${c.what}</div><button data-report="${c.id}" aria-label="This isn't my kid: ${c.what}">This isn't my kid</button></div>`).join("")}`:`<h2>No reel this week</h2><p>This family gets no notification. The coach sees that the reel did not send.</p>`}</section>
+  ${S.msg?`<button class="primary" data-go="coach">See it on the coach's list</button>`:""}`;
+}
+
+function draw(focus){
+  app.innerHTML={coach,out,family}[S.screen]();
+  document.querySelectorAll("nav button").forEach(b=>b.dataset.go===S.screen?b.setAttribute("aria-current","page"):b.removeAttribute("aria-current"));
+  if(focus) app.querySelector("h1").focus({preventScroll:true});
+}
+function decide(v){
+  const c=queue()[0];
+  c.prev=c.status;
+  if(v==="out"){c.status="out";delete c.player}else{c.status="confirmed";c.player=+v}
+  draw(true);
+}
+document.addEventListener("click",e=>{
+  const b=e.target.closest("button"); if(!b) return;
+  const d=b.dataset;
+  if(b.id==="reset"){S=start();draw(true)}
+  else if(b.id==="send"){S.sent=true;S.recap=S.clips.filter(usable).map(c=>c.id);draw(true);scrollTo(0,0)}
+  else if(d.go){S.screen=d.go;S.msg="";draw(true);scrollTo(0,0)}
+  else if(d.play){clip(d.play).seen=true;document.getElementById("clip").classList.add("seen")}
+  else if(d.pick) decide(d.pick);
+  else if(d.undo){const c=clip(d.undo);c.status=c.prev;delete c.player;draw(true)}
+  else if(d.report){const c=clip(d.report);c.wrong=c.player;c.status="reported";delete c.player;S.msg="Thanks. That clip is out of this reel and the team recap now. The coach has been asked who it is.";draw(true)}
+});
+document.addEventListener("change",e=>{
+  if(e.target.id==="other"&&e.target.value) decide(e.target.value);
+  if(e.target.id==="fam"){S.family=+e.target.value;S.msg="";draw();document.getElementById("fam").focus()}
+});
+draw();
+</script>
+</body>
 </html>
