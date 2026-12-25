@@ -141,3 +141,4 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;bac
   .send .go{font-size:16px;padding:13px 8px}.send .ghost{padding:12px 8px}
   .strip span{font-size:12.5px;left:7px;right:4px}
 }
+h1:focus-visible{outline:none;box-shadow:none}

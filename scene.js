@@ -107,6 +107,17 @@ function drawClip(g,W,H,c,t,r,zoom=0,box=0){
     g.fillStyle="#fff";g.beginPath();g.roundRect(x+w-tw*.35,ly,tw,fs*1.55,fs*.5);g.fill();g.fillStyle="#0e2417";g.textAlign="center";g.textBaseline="middle";g.fillText(tx,x+w-tw*.35+tw/2,ly+fs*.83);g.globalAlpha=1;
   }
   g.restore();
+  if(W>300)scoreboard(g,r.x+(W<480?20:18),r.y+(W<480?6:12),W<480?.62:1,c,t);
+}
+
+// Score bar on the footage. Goals match the clip list, plus one invented goal for the other team.
+function scoreboard(g,x,y,k,c,t){
+  const min=parseInt(c.what.match(/\d+/)),home=[12,20,44,66].filter(m=>m<min||(m===min&&c.kind==="goal"&&t/LEN>.82)).length,away=min>36?1:0;
+  const sec=20+Math.floor(t),cell=(cx,w,fill,ink,txt)=>{g.fillStyle=fill;g.fillRect(cx,0,w,34);g.fillStyle=ink;g.fillText(txt,cx+w/2,18.5)};
+  g.save();g.translate(x,y);g.scale(k,k);g.beginPath();g.roundRect(0,0,252,34,9);g.clip();
+  g.font='800 18px "Sofia Sans",sans-serif';g.textAlign="center";g.textBaseline="middle";
+  cell(0,58,"#c5330f","#fff","HAR");cell(58,34,"#fff","#0e2417",home);cell(92,34,"#fff","#0e2417",away);cell(126,58,"#23407a","#fff","EAS");cell(184,68,"#0e2417","#fff",`${min-1}:${String(sec).padStart(2,"0")}`);
+  g.fillStyle="rgba(14,36,23,.3)";g.fillRect(91.5,7,1,20);g.restore();
 }
 
 // The pitch from above, with cloud shadows passing over it.
